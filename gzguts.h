@@ -175,8 +175,8 @@ typedef struct {
                             /* x.pos: current position in uncompressed data */
         /* used for both reading and writing */
     int mode;               /* see gzip modes above */
-    int fd;                 /* file descriptor */
-    char *path;             /* path or fd for error messages */
+    HANDLE fd;                 /* file descriptor */
+    UNICODE_STRING path;             /* path or fd for error messages */
     unsigned size;          /* buffer size, zero if not allocated yet */
     unsigned want;          /* requested buffer size, default is GZBUFSIZE */
     unsigned char *in;      /* input buffer (double-sized when writing) */
@@ -197,7 +197,7 @@ typedef struct {
     z_off64_t skip;         /* amount to skip (already rewound if backwards) */
         /* error information */
     int err;                /* error code */
-    char *msg;              /* error message */
+    PWSTR msg;              /* error message */
         /* zlib inflate or deflate stream */
     z_stream strm;          /* stream structure in-place (not a pointer) */
 } gz_state;

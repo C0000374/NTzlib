@@ -3,28 +3,29 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
-/* @(#) $Id$ */
+ /* @(#) $Id$ */
 
+#include <NRTL.h>
 #include "zutil.h"
 #ifndef Z_SOLO
 #  include "gzguts.h"
 #endif
 
-z_const char * const z_errmsg[10] = {
-    (z_const char *)"need dictionary",     /* Z_NEED_DICT       2  */
-    (z_const char *)"stream end",          /* Z_STREAM_END      1  */
-    (z_const char *)"",                    /* Z_OK              0  */
-    (z_const char *)"file error",          /* Z_ERRNO         (-1) */
-    (z_const char *)"stream error",        /* Z_STREAM_ERROR  (-2) */
-    (z_const char *)"data error",          /* Z_DATA_ERROR    (-3) */
-    (z_const char *)"insufficient memory", /* Z_MEM_ERROR     (-4) */
-    (z_const char *)"buffer error",        /* Z_BUF_ERROR     (-5) */
-    (z_const char *)"incompatible version",/* Z_VERSION_ERROR (-6) */
-    (z_const char *)""
+z_const char* const z_errmsg[10] = {
+    (z_const char*)"need dictionary",     /* Z_NEED_DICT       2  */
+    (z_const char*)"stream end",          /* Z_STREAM_END      1  */
+    (z_const char*)"",                    /* Z_OK              0  */
+    (z_const char*)"file error",          /* Z_ERRNO         (-1) */
+    (z_const char*)"stream error",        /* Z_STREAM_ERROR  (-2) */
+    (z_const char*)"data error",          /* Z_DATA_ERROR    (-3) */
+    (z_const char*)"insufficient memory", /* Z_MEM_ERROR     (-4) */
+    (z_const char*)"buffer error",        /* Z_BUF_ERROR     (-5) */
+    (z_const char*)"incompatible version",/* Z_VERSION_ERROR (-6) */
+    (z_const char*)""
 };
 
 
-const char * ZEXPORT zlibVersion(void) {
+const char* ZEXPORT zlibVersion(void) {
     return ZLIB_VERSION;
 }
 
@@ -88,32 +89,32 @@ uLong ZEXPORT zlibCompileFlags(void) {
 #if defined(STDC) || defined(Z_HAVE_STDARG_H)
 #   ifdef NO_vsnprintf
 #       ifdef ZLIB_INSECURE
-            flags += 1L << 25;
+    flags += 1L << 25;
 #       else
-            flags += 1L << 27;
+    flags += 1L << 27;
 #       endif
 #       ifdef HAS_vsprintf_void
-            flags += 1L << 26;
+    flags += 1L << 26;
 #       endif
 #   else
 #       ifdef HAS_vsnprintf_void
-            flags += 1L << 26;
+    flags += 1L << 26;
 #       endif
 #   endif
 #else
     flags += 1L << 24;
 #   ifdef NO_snprintf
 #       ifdef ZLIB_INSECURE
-            flags += 1L << 25;
+    flags += 1L << 25;
 #       else
-            flags += 1L << 27;
+    flags += 1L << 27;
 #       endif
 #       ifdef HAS_sprintf_void
-            flags += 1L << 26;
+    flags += 1L << 26;
 #       endif
 #   else
 #       ifdef HAS_snprintf_void
-            flags += 1L << 26;
+    flags += 1L << 26;
 #       endif
 #   endif
 #endif
@@ -127,7 +128,7 @@ uLong ZEXPORT zlibCompileFlags(void) {
 #  endif
 int ZLIB_INTERNAL z_verbose = verbose;
 
-void ZLIB_INTERNAL z_error(char *m) {
+void ZLIB_INTERNAL z_error(char* m) {
     fprintf(stderr, "%s\n", m);
     exit(1);
 }
@@ -136,31 +137,31 @@ void ZLIB_INTERNAL z_error(char *m) {
 /* exported to allow conversion of error code to string for compress() and
  * uncompress()
  */
-const char * ZEXPORT zError(int err) {
+const char* ZEXPORT zError(int err) {
     return ERR_MSG(err);
 }
 
 #if defined(_WIN32_WCE) && _WIN32_WCE < 0x800
-    /* The older Microsoft C Run-Time Library for Windows CE doesn't have
-     * errno.  We define it as a global variable to simplify porting.
-     * Its value is always 0 and should not be used.
-     */
-    int errno = 0;
+/* The older Microsoft C Run-Time Library for Windows CE doesn't have
+ * errno.  We define it as a global variable to simplify porting.
+ * Its value is always 0 and should not be used.
+ */
+int errno = 0;
 #endif
 
 #ifndef HAVE_MEMCPY
 
-void ZLIB_INTERNAL zmemcpy(void FAR *dst, const void FAR *src, z_size_t n) {
-    uchf *p = dst;
-    const uchf *q = src;
+void ZLIB_INTERNAL zmemcpy(void FAR* dst, const void FAR* src, z_size_t n) {
+    uchf* p = dst;
+    const uchf* q = src;
     while (n) {
         *p++ = *q++;
         n--;
     }
 }
 
-int ZLIB_INTERNAL zmemcmp(const void FAR *s1, const void FAR *s2, z_size_t n) {
-    const uchf *p = s1, *q = s2;
+int ZLIB_INTERNAL zmemcmp(const void FAR* s1, const void FAR* s2, z_size_t n) {
+    const uchf* p = s1, * q = s2;
     while (n) {
         if (*p++ != *q++)
             return (int)p[-1] - (int)q[-1];
@@ -169,8 +170,8 @@ int ZLIB_INTERNAL zmemcmp(const void FAR *s1, const void FAR *s2, z_size_t n) {
     return 0;
 }
 
-void ZLIB_INTERNAL zmemzero(void FAR *b, z_size_t len) {
-    uchf *p = b;
+void ZLIB_INTERNAL zmemzero(void FAR* b, z_size_t len) {
+    uchf* p = b;
     while (len) {
         *p++ = 0;
         len--;
@@ -195,7 +196,7 @@ void ZLIB_INTERNAL zmemzero(void FAR *b, z_size_t len) {
  */
 
 #define MAX_PTR 10
-/* 10*64K = 640K */
+ /* 10*64K = 640K */
 
 local int next_ptr = 0;
 
@@ -214,7 +215,7 @@ local ptr_table table[MAX_PTR];
 
 voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size) {
     voidpf buf;
-    ulg bsize = (ulg)items*size;
+    ulg bsize = (ulg)items * size;
 
     (void)opaque;
 
@@ -224,14 +225,15 @@ voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size) {
     if (bsize < 65520L) {
         buf = farmalloc(bsize);
         if (*(ush*)&buf != 0) return buf;
-    } else {
+    }
+    else {
         buf = farmalloc(bsize + 16L);
     }
     if (buf == NULL || next_ptr >= MAX_PTR) return NULL;
     table[next_ptr].org_ptr = buf;
 
     /* Normalize the pointer to seg:0 */
-    *((ush*)&buf+1) += ((ush)((uch*)buf-0) + 15) >> 4;
+    *((ush*)&buf + 1) += ((ush)((uch*)buf - 0) + 15) >> 4;
     *(ush*)&buf = 0;
     table[next_ptr++].new_ptr = buf;
     return buf;
@@ -252,7 +254,7 @@ void ZLIB_INTERNAL zcfree(voidpf opaque, voidpf ptr) {
 
         farfree(table[n].org_ptr);
         while (++n < next_ptr) {
-            table[n-1] = table[n];
+            table[n - 1] = table[n];
         }
         next_ptr--;
         return;
@@ -297,14 +299,13 @@ extern void free(voidpf ptr);
 #endif
 
 voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size) {
-    (void)opaque;
-    return sizeof(uInt) > 2 ? (voidpf)malloc(items * size) :
-                              (voidpf)calloc(items, size);
+
+    return NrtlAllocateHeap(0, items * size);
 }
 
 void ZLIB_INTERNAL zcfree(voidpf opaque, voidpf ptr) {
-    (void)opaque;
-    free(ptr);
+
+    NrtlFreeHeap(ptr);
 }
 
 #endif /* MY_ZCALLOC */

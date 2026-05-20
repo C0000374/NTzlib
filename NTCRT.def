@@ -1,0 +1,9 @@
+include 'D:\ImpLib-1.9\Src\ImpLib.inc'
+
+implib NTDLL.DLL, mbstowcs, _mbstowcs, __imp__mbstowcs
+implib NTDLL.DLL, memchr, _memchr, __imp__memchr
+implib NTDLL.DLL, memcpy, _memcpy, __imp__memcpy
+implib NTDLL.DLL, memmove, _memmove, __imp__memmove
+implib NTDLL.DLL, memset, _memset, __imp__memset
+
+endlib

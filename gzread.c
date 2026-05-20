@@ -3,6 +3,7 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#include <NRTL.h>
 #include "gzguts.h"
 
 /* Use read() to load a buffer -- return -1 on error, otherwise 0.  Read from
@@ -15,33 +16,58 @@
    no data has been read. Either way, state->again is set true to indicate a
    non-blocking event. If errno is non-zero on return, then there was an error
    signaled from read().  *have is set to the number of bytes read. */
-local int gz_load(gz_statep state, unsigned char *buf, unsigned len,
-                  unsigned *have) {
-    int ret;
+local int gz_load(gz_statep state, unsigned char* buf, unsigned len,
+    unsigned* have) {
     unsigned get, max = ((unsigned)-1 >> 2) + 1;
+    NTSTATUS Status;
+    IO_STATUS_BLOCK IoStatusBlock;
+    PSTR Buffer;
 
     state->again = 0;
-    errno = 0;
     *have = 0;
     do {
         get = len - *have;
         if (get > max)
             get = max;
-        ret = (int)read(state->fd, buf + *have, get);
-        if (ret <= 0)
-            break;
-        *have += (unsigned)ret;
-    } while (*have < len);
-    if (ret < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            state->again = 1;
-            if (*have != 0)
-                return 0;
+
+        Status = NtReadFile(
+            state->fd,
+            NULL,
+            NULL,
+            NULL,
+            &IoStatusBlock,
+            buf + *have,
+            get,
+            NULL,
+            NULL
+        );
+        if (!NT_SUCCESS(Status)) {
+
+            Buffer = NrtlAllocateHeap(0, 128);
+            if (Buffer == NULL) {
+
+                gz_error(state, Z_ERRNO, "NtReadFile error");
+                return -1;
+            }
+
+            Nrtl_snprintf(Buffer, 128, "NtReadFile error 0x%08X", Status);
+            gz_error(state, Z_ERRNO, Buffer);
+            NrtlFreeHeap(Buffer);
+            return -1;
         }
+
+        *have += IoStatusBlock.Information;
+    } while (*have < len);
+    /*if (ret < 0) {
+        //if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        //    state->again = 1;
+        //    if (*have != 0)
+        //        return 0;
+        //}
         gz_error(state, Z_ERRNO, zstrerror());
         return -1;
-    }
-    if (ret == 0)
+    }*/
+    if (IoStatusBlock.Information == 0)
         state->eof = 1;
     return 0;
 }
@@ -61,8 +87,8 @@ local int gz_avail(gz_statep state) {
         return -1;
     if (state->eof == 0) {
         if (strm->avail_in) {       /* copy what's there to the start */
-            unsigned char *p = state->in;
-            unsigned const char *q = strm->next_in;
+            unsigned char* p = state->in;
+            unsigned const char* q = strm->next_in;
 
             if (q != p) {
                 unsigned n = strm->avail_in;
@@ -73,7 +99,7 @@ local int gz_avail(gz_statep state) {
             }
         }
         if (gz_load(state, state->in + strm->avail_in,
-                    state->size - strm->avail_in, &got) == -1)
+            state->size - strm->avail_in, &got) == -1)
             return -1;
         strm->avail_in += got;
         strm->next_in = state->in;
@@ -96,11 +122,11 @@ local int gz_look(gz_statep state) {
     /* allocate read buffers and inflate memory */
     if (state->size == 0) {
         /* allocate buffers */
-        state->in = (unsigned char *)malloc(state->want);
-        state->out = (unsigned char *)malloc(state->want << 1);
+        state->in = NrtlAllocateHeap(0, state->want);
+        state->out = NrtlAllocateHeap(0, state->want << 1);
         if (state->in == NULL || state->out == NULL) {
-            free(state->out);
-            free(state->in);
+            NrtlFreeHeap(state->out);
+            NrtlFreeHeap(state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -113,8 +139,8 @@ local int gz_look(gz_statep state) {
         state->strm.avail_in = 0;
         state->strm.next_in = Z_NULL;
         if (inflateInit2(&(state->strm), 15 + 16) != Z_OK) {    /* gunzip */
-            free(state->out);
-            free(state->in);
+            NrtlFreeHeap(state->out);
+            NrtlFreeHeap(state->in);
             state->size = 0;
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
@@ -136,8 +162,8 @@ local int gz_look(gz_statep state) {
        first four bytes could be gzip header in order to decide whether or not
        this will be a transparent read */
 
-    /* load any header bytes into the input buffer -- if the input is empty,
-       then it's not an error as this is a transparent read of zero bytes */
+       /* load any header bytes into the input buffer -- if the input is empty,
+          then it's not an error as this is a transparent read of zero bytes */
     if (gz_avail(state) == -1)
         return -1;
     if (strm->avail_in == 0 || (state->again && strm->avail_in < 4))
@@ -149,8 +175,8 @@ local int gz_look(gz_statep state) {
        consistent with a gzip header, then go look for the first gzip member,
        otherwise proceed to copy the input transparently */
     if (strm->avail_in > 3 &&
-            strm->next_in[0] == 31 && strm->next_in[1] == 139 &&
-            strm->next_in[2] == 8 && strm->next_in[3] < 32) {
+        strm->next_in[0] == 31 && strm->next_in[1] == 139 &&
+        strm->next_in[2] == 8 && strm->next_in[3] < 32) {
         inflateReset(strm);
         state->how = GZIP;
         state->junk = 1;
@@ -203,7 +229,7 @@ local int gz_decomp(gz_statep state) {
             state->junk = 0;
         if (ret == Z_STREAM_ERROR || ret == Z_NEED_DICT) {
             gz_error(state, Z_STREAM_ERROR,
-                     "internal error: inflate stream corrupt");
+                "internal error: inflate stream corrupt");
             break;
         }
         if (ret == Z_MEM_ERROR) {
@@ -219,7 +245,7 @@ local int gz_decomp(gz_statep state) {
                 break;
             }
             gz_error(state, Z_DATA_ERROR,
-                     strm->msg == NULL ? "compressed data error" : strm->msg);
+                strm->msg == NULL ? "compressed data error" : strm->msg);
             break;
         }
     } while (strm->avail_out && ret != Z_STREAM_END);
@@ -249,7 +275,7 @@ local int gz_fetch(gz_statep state) {
     z_streamp strm = &(state->strm);
 
     do {
-        switch(state->how) {
+        switch (state->how) {
         case LOOK:      /* -> LOOK, COPY (only if never GZIP), or GZIP */
             if (gz_look(state) == -1)
                 return -1;
@@ -258,7 +284,7 @@ local int gz_fetch(gz_statep state) {
             break;
         case COPY:      /* -> COPY */
             if (gz_load(state, state->out, state->size << 1, &(state->x.have))
-                    == -1)
+                == -1)
                 return -1;
             state->x.next = state->out;
             return 0;
@@ -366,12 +392,12 @@ local z_size_t gz_read(gz_statep state, voidp buf, z_size_t len) {
 
         /* large len -- read directly into user buffer */
         else if (state->how == COPY)        /* read directly */
-            err = gz_load(state, (unsigned char *)buf, n, &n);
+            err = gz_load(state, (unsigned char*)buf, n, &n);
 
         /* large len -- decompress directly into user buffer */
         else {  /* state->how == GZIP */
             state->strm.avail_out = n;
-            state->strm.next_out = (unsigned char *)buf;
+            state->strm.next_out = (unsigned char*)buf;
             err = gz_decomp(state);
             n = state->x.have;
             state->x.have = 0;
@@ -379,7 +405,7 @@ local z_size_t gz_read(gz_statep state, voidp buf, z_size_t len) {
 
         /* update progress */
         len -= n;
-        buf = (char *)buf + n;
+        buf = (char*)buf + n;
         got += n;
         state->x.pos += n;
     } while (len && !err);
@@ -426,7 +452,7 @@ int ZEXPORT gzread(gzFile file, voidp buf, unsigned len) {
             /* non-blocking input stalled after some input was read, but no
                uncompressed bytes were produced -- let the application know
                this isn't EOF */
-            gz_error(state, Z_ERRNO, zstrerror());
+            gz_error(state, Z_ERRNO, "gzread error");
             return -1;
         }
     }
@@ -437,7 +463,7 @@ int ZEXPORT gzread(gzFile file, voidp buf, unsigned len) {
 
 /* -- see zlib.h -- */
 z_size_t ZEXPORT gzfread(voidp buf, z_size_t size, z_size_t nitems,
-                         gzFile file) {
+    gzFile file) {
     z_size_t len;
     gz_statep state;
 
@@ -547,8 +573,8 @@ int ZEXPORT gzungetc(int c, gzFile file) {
 
     /* slide output data if needed and insert byte before existing data */
     if (state->x.next == state->out) {
-        unsigned char *src = state->out + state->x.have;
-        unsigned char *dest = state->out + (state->size << 1);
+        unsigned char* src = state->out + state->x.have;
+        unsigned char* dest = state->out + (state->size << 1);
 
         while (src > state->out)
             *--dest = *--src;
@@ -563,10 +589,10 @@ int ZEXPORT gzungetc(int c, gzFile file) {
 }
 
 /* -- see zlib.h -- */
-char * ZEXPORT gzgets(gzFile file, char *buf, int len) {
+char* ZEXPORT gzgets(gzFile file, char* buf, int len) {
     unsigned left, n;
-    char *str;
-    unsigned char *eol;
+    char* str;
+    unsigned char* eol;
     gz_statep state;
 
     /* check parameters, get internal structure, and check that it's for
@@ -601,7 +627,7 @@ char * ZEXPORT gzgets(gzFile file, char *buf, int len) {
 
         /* look for end-of-line in current output buffer */
         n = state->x.have > left ? left : state->x.have;
-        eol = (unsigned char *)memchr(state->x.next, '\n', n);
+        eol = (unsigned char*)memchr(state->x.next, '\n', n);
         if (eol != NULL)
             n = (unsigned)(eol - state->x.next) + 1;
 
@@ -643,7 +669,7 @@ int ZEXPORT gzdirect(gzFile file) {
 
 /* -- see zlib.h -- */
 int ZEXPORT gzclose_r(gzFile file) {
-    int ret, err;
+    int err;
     gz_statep state;
 
     /* get internal structure and check that it's for reading */
@@ -656,13 +682,13 @@ int ZEXPORT gzclose_r(gzFile file) {
     /* free memory and close file */
     if (state->size) {
         inflateEnd(&(state->strm));
-        free(state->out);
-        free(state->in);
+        NrtlFreeHeap(state->out);
+        NrtlFreeHeap(state->in);
     }
     err = state->err == Z_BUF_ERROR ? Z_BUF_ERROR : Z_OK;
     gz_error(state, Z_OK, NULL);
-    free(state->path);
-    ret = close(state->fd);
-    free(state);
-    return ret ? Z_ERRNO : err;
+    RtlFreeUnicodeString(&state->path);
+    NtClose(state->fd);
+    NrtlFreeHeap(state);
+    return err;
 }

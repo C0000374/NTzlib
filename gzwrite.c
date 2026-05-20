@@ -3,6 +3,7 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#include <NRTL.h>
 #include "gzguts.h"
 
 /* Initialize state for writing a gzip file.  Mark initialization by setting
@@ -13,7 +14,7 @@ local int gz_init(gz_statep state) {
     z_streamp strm = &(state->strm);
 
     /* allocate input buffer (double size for gzprintf) */
-    state->in = (unsigned char *)malloc(state->want << 1);
+    state->in = NrtlAllocateHeap(0, state->want << 1);
     if (state->in == NULL) {
         gz_error(state, Z_MEM_ERROR, "out of memory");
         return -1;
@@ -22,9 +23,9 @@ local int gz_init(gz_statep state) {
     /* only need output buffer and deflate state if compressing */
     if (!state->direct) {
         /* allocate output buffer */
-        state->out = (unsigned char *)malloc(state->want);
+        state->out = NrtlAllocateHeap(0, state->want);
         if (state->out == NULL) {
-            free(state->in);
+            NrtlFreeHeap(state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -34,10 +35,10 @@ local int gz_init(gz_statep state) {
         strm->zfree = Z_NULL;
         strm->opaque = Z_NULL;
         ret = deflateInit2(strm, state->level, Z_DEFLATED,
-                           MAX_WBITS + 16, DEF_MEM_LEVEL, state->strategy);
+            MAX_WBITS + 16, DEF_MEM_LEVEL, state->strategy);
         if (ret != Z_OK) {
-            free(state->out);
-            free(state->in);
+            NrtlFreeHeap(state->out);
+            NrtlFreeHeap(state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -63,9 +64,12 @@ local int gz_init(gz_statep state) {
    reset to start a new gzip stream.  If gz->direct is true, then simply write
    to the output file without compressing, and ignore flush. */
 local int gz_comp(gz_statep state, int flush) {
-    int ret, writ;
+    int ret;
     unsigned have, put, max = ((unsigned)-1 >> 2) + 1;
     z_streamp strm = &(state->strm);
+    NTSTATUS Status;
+    IO_STATUS_BLOCK IoStatusBlock;
+    PSTR Buffer;
 
     /* allocate memory if this is the first time through */
     if (state->size == 0 && gz_init(state) == -1)
@@ -74,18 +78,37 @@ local int gz_comp(gz_statep state, int flush) {
     /* write directly if requested */
     if (state->direct) {
         while (strm->avail_in) {
-            errno = 0;
             state->again = 0;
             put = strm->avail_in > max ? max : strm->avail_in;
-            writ = (int)write(state->fd, strm->next_in, put);
-            if (writ < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK)
-                    state->again = 1;
-                gz_error(state, Z_ERRNO, zstrerror());
+
+            Status = NtWriteFile(
+                state->fd,
+                NULL,
+                NULL,
+                NULL,
+                &IoStatusBlock,
+                strm->next_in,
+                put,
+                NULL,
+                NULL
+            );
+            if (!NT_SUCCESS(Status)) {
+
+                Buffer = NrtlAllocateHeap(0, 128);
+                if (Buffer == NULL) {
+
+                    gz_error(state, Z_ERRNO, "NtWriteFile error");
+                    return -1;
+                }
+
+                Nrtl_snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
+                gz_error(state, Z_ERRNO, Buffer);
+                NrtlFreeHeap(Buffer);
                 return -1;
             }
-            strm->avail_in -= (unsigned)writ;
-            strm->next_in += writ;
+
+            strm->avail_in -= (unsigned)IoStatusBlock.Information;
+            strm->next_in += IoStatusBlock.Information;
         }
         return 0;
     }
@@ -108,18 +131,38 @@ local int gz_comp(gz_statep state, int flush) {
         if (strm->avail_out == 0 || (flush != Z_NO_FLUSH &&
             (flush != Z_FINISH || ret == Z_STREAM_END))) {
             while (strm->next_out > state->x.next) {
-                errno = 0;
+
                 state->again = 0;
                 put = strm->next_out - state->x.next > (int)max ? max :
-                      (unsigned)(strm->next_out - state->x.next);
-                writ = (int)write(state->fd, state->x.next, put);
-                if (writ < 0) {
-                    if (errno == EAGAIN || errno == EWOULDBLOCK)
-                        state->again = 1;
-                    gz_error(state, Z_ERRNO, zstrerror());
+                    (unsigned)(strm->next_out - state->x.next);
+
+                Status = NtWriteFile(
+                    state->fd,
+                    NULL,
+                    NULL,
+                    NULL,
+                    &IoStatusBlock,
+                    state->x.next,
+                    put,
+                    NULL,
+                    NULL
+                );
+                if (!NT_SUCCESS(Status)) {
+
+                    Buffer = NrtlAllocateHeap(0, 128);
+                    if (Buffer == NULL) {
+
+                        gz_error(state, Z_ERRNO, "NtWriteFile error");
+                        return -1;
+                    }
+
+                    Nrtl_snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
+                    gz_error(state, Z_ERRNO, Buffer);
+                    NrtlFreeHeap(Buffer);
                     return -1;
                 }
-                state->x.next += writ;
+
+                state->x.next += IoStatusBlock.Information;
             }
             if (strm->avail_out == 0) {
                 strm->avail_out = state->size;
@@ -133,7 +176,7 @@ local int gz_comp(gz_statep state, int flush) {
         ret = deflate(strm, flush);
         if (ret == Z_STREAM_ERROR) {
             gz_error(state, Z_STREAM_ERROR,
-                      "internal error: deflate stream corrupt");
+                "internal error: deflate stream corrupt");
             return -1;
         }
         have -= strm->avail_out;
@@ -210,14 +253,14 @@ local z_size_t gz_write(gz_statep state, voidpc buf, z_size_t len) {
             if (state->strm.avail_in == 0)
                 state->strm.next_in = state->in;
             have = (unsigned)((state->strm.next_in + state->strm.avail_in) -
-                              state->in);
+                state->in);
             copy = state->size - have;
             if (copy > len)
                 copy = (unsigned)len;
             memcpy(state->in + have, buf, copy);
             state->strm.avail_in += copy;
             state->x.pos += copy;
-            buf = (const char *)buf + copy;
+            buf = (const char*)buf + copy;
             len -= copy;
             if (len == 0)
                 break;
@@ -231,7 +274,7 @@ local z_size_t gz_write(gz_statep state, voidpc buf, z_size_t len) {
             return 0;
 
         /* directly compress user buffer to file */
-        state->strm.next_in = (z_const Bytef *)buf;
+        state->strm.next_in = (z_const Bytef*)buf;
         do {
             unsigned n = (unsigned)-1;
 
@@ -278,7 +321,7 @@ int ZEXPORT gzwrite(gzFile file, voidpc buf, unsigned len) {
 
 /* -- see zlib.h -- */
 z_size_t ZEXPORT gzfwrite(voidpc buf, z_size_t size, z_size_t nitems,
-                          gzFile file) {
+    gzFile file) {
     z_size_t len;
     gz_statep state;
 
@@ -347,7 +390,7 @@ int ZEXPORT gzputc(gzFile file, int c) {
 }
 
 /* -- see zlib.h -- */
-int ZEXPORT gzputs(gzFile file, const char *s) {
+int ZEXPORT gzputs(gzFile file, const char* s) {
     z_size_t len, put;
     gz_statep state;
 
@@ -400,7 +443,7 @@ local int gz_vacate(gz_statep state) {
 #include <stdarg.h>
 
 /* -- see zlib.h -- */
-int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
+int ZEXPORTVA gzvprintf(gzFile file, const char* format, va_list va) {
 #if defined(NO_vsnprintf) && !defined(ZLIB_INSECURE)
 #warning "vsnprintf() not available -- gzprintf() stub returns Z_STREAM_ERROR"
 #warning "you can recompile with ZLIB_INSECURE defined to use vsprintf()"
@@ -409,7 +452,7 @@ int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
     return Z_STREAM_ERROR;
 #else
     int len, ret;
-    char *next;
+    char* next;
     gz_statep state;
     z_streamp strm;
 
@@ -449,7 +492,7 @@ int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
     }
     if (strm->avail_in == 0)
         strm->next_in = state->in;
-    next = (char *)(state->in + (strm->next_in - state->in) + strm->avail_in);
+    next = (char*)(state->in + (strm->next_in - state->in) + strm->avail_in);
     next[state->size - 1] = 0;
 #ifdef NO_vsnprintf
 #  ifdef HAS_vsprintf_void
@@ -464,7 +507,7 @@ int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
     (void)vsnprintf(next, state->size, format, va);
     len = strlen(next);
 #  else
-    len = vsnprintf(next, state->size, format, va);
+    len = Nrtl_vsnprintf(next, state->size, format, va);
 #  endif
 #endif
 
@@ -484,7 +527,7 @@ int ZEXPORTVA gzvprintf(gzFile file, const char *format, va_list va) {
 #endif
 }
 
-int ZEXPORTVA gzprintf(gzFile file, const char *format, ...) {
+int ZEXPORTVA gzprintf(gzFile file, const char* format, ...) {
     va_list va;
     int ret;
 
@@ -497,23 +540,23 @@ int ZEXPORTVA gzprintf(gzFile file, const char *format, ...) {
 #else /* !STDC && !Z_HAVE_STDARG_H */
 
 /* -- see zlib.h -- */
-int ZEXPORTVA gzprintf(gzFile file, const char *format, int a1, int a2, int a3,
-                       int a4, int a5, int a6, int a7, int a8, int a9, int a10,
-                       int a11, int a12, int a13, int a14, int a15, int a16,
-                       int a17, int a18, int a19, int a20) {
+int ZEXPORTVA gzprintf(gzFile file, const char* format, int a1, int a2, int a3,
+    int a4, int a5, int a6, int a7, int a8, int a9, int a10,
+    int a11, int a12, int a13, int a14, int a15, int a16,
+    int a17, int a18, int a19, int a20) {
 #if defined(NO_snprintf) && !defined(ZLIB_INSECURE)
 #warning "snprintf() not available -- gzprintf() stub returns Z_STREAM_ERROR"
 #warning "you can recompile with ZLIB_INSECURE defined to use sprintf()"
     /* prevent use of insecure sprintf(), unless purposefully requested */
     (void)file, (void)format, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5,
-    (void)a6, (void)a7, (void)a8, (void)a9, (void)a10, (void)a11, (void)a12,
-    (void)a13, (void)a14, (void)a15, (void)a16, (void)a17, (void)a18,
-    (void)a19, (void)a20;
+        (void)a6, (void)a7, (void)a8, (void)a9, (void)a10, (void)a11, (void)a12,
+        (void)a13, (void)a14, (void)a15, (void)a16, (void)a17, (void)a18,
+        (void)a19, (void)a20;
     return Z_STREAM_ERROR;
 #else
     int ret;
     unsigned len, left;
-    char *next;
+    char* next;
     gz_statep state;
     z_streamp strm;
 
@@ -524,7 +567,7 @@ int ZEXPORTVA gzprintf(gzFile file, const char *format, int a1, int a2, int a3,
     strm = &(state->strm);
 
     /* check that can really pass pointer in ints */
-    if (sizeof(int) != sizeof(void *))
+    if (sizeof(int) != sizeof(void*))
         return Z_STREAM_ERROR;
 
     /* check that we're writing and that there's no (serious) error */
@@ -557,27 +600,27 @@ int ZEXPORTVA gzprintf(gzFile file, const char *format, int a1, int a2, int a3,
     }
     if (strm->avail_in == 0)
         strm->next_in = state->in;
-    next = (char *)(strm->next_in + strm->avail_in);
+    next = (char*)(strm->next_in + strm->avail_in);
     next[state->size - 1] = 0;
 #ifdef NO_snprintf
 #  ifdef HAS_sprintf_void
     sprintf(next, format, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12,
-            a13, a14, a15, a16, a17, a18, a19, a20);
+        a13, a14, a15, a16, a17, a18, a19, a20);
     for (len = 0; len < size; len++)
         if (next[len] == 0)
             break;
 #  else
     len = sprintf(next, format, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11,
-                  a12, a13, a14, a15, a16, a17, a18, a19, a20);
+        a12, a13, a14, a15, a16, a17, a18, a19, a20);
 #  endif
 #else
 #  ifdef HAS_snprintf_void
     snprintf(next, state->size, format, a1, a2, a3, a4, a5, a6, a7, a8, a9,
-             a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20);
+        a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20);
     len = strlen(next);
 #  else
     len = snprintf(next, state->size, format, a1, a2, a3, a4, a5, a6, a7, a8,
-                   a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20);
+        a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20);
 #  endif
 #endif
 
@@ -639,7 +682,7 @@ int ZEXPORT gzsetparams(gzFile file, int level, int strategy) {
 
     /* check that we're compressing and that there's no (serious) error */
     if (state->mode != GZ_WRITE || (state->err != Z_OK && !state->again) ||
-            state->direct)
+        state->direct)
         return Z_STREAM_ERROR;
     gz_error(state, Z_OK, NULL);
 
@@ -687,14 +730,13 @@ int ZEXPORT gzclose_w(gzFile file) {
     if (state->size) {
         if (!state->direct) {
             (void)deflateEnd(&(state->strm));
-            free(state->out);
+            NrtlFreeHeap(state->out);
         }
-        free(state->in);
+        NrtlFreeHeap(state->in);
     }
     gz_error(state, Z_OK, NULL);
-    free(state->path);
-    if (close(state->fd) == -1)
-        ret = Z_ERRNO;
-    free(state);
+    RtlFreeUnicodeString(&state->path);
+    NtClose(state->fd);
+    NrtlFreeHeap(state);
     return ret;
 }
