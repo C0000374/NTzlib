@@ -41,6 +41,10 @@ local int gz_load(gz_statep state, unsigned char* buf, unsigned len,
             NULL,
             NULL
         );
+        if (Status == STATUS_END_OF_FILE) {
+            state->eof = 1;
+            return 0;
+        }
         if (!NT_SUCCESS(Status)) {
 
             Buffer = NrtlAllocateHeap(0, 128);
