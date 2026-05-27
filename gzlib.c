@@ -607,14 +607,14 @@ void ZLIB_INTERNAL gz_error(gz_statep state, int err, const char* msg) {
         state->err = Z_MEM_ERROR;
         return;
     }
-#if !defined(NO_snprintf) && !defined(NO_vsnprintf)
-    Nrtl_snwprintf(state->msg, (state->path.Length / sizeof(WCHAR) + strlen(msg) + 3) * sizeof(WCHAR),
-        L"%s%s%S", state->path, L": ", msg);
-#else
-    strcpy(state->msg, state->path);
-    strcat(state->msg, ": ");
-    strcat(state->msg, msg);
-#endif
+
+    Nrtl_snwprintf(
+        state->msg, 
+        (state->path.Length / sizeof(WCHAR) + strlen(msg) + 3) * sizeof(WCHAR),
+        L"%s: %S", 
+        state->path.Buffer,
+        msg
+    );
 }
 
 /* portably return maximum value for an int (when limits.h presumed not
