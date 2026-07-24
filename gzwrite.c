@@ -3,8 +3,11 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
-#include <NRTL.h>
+#define _NO_CRT_STDIO_INLINE
+#include <NTEXP.h>
 #include "gzguts.h"
+
+extern PVOID HeapHandle;
 
 /* Initialize state for writing a gzip file.  Mark initialization by setting
    state->size to non-zero.  Return -1 on a memory allocation failure, or 0 on
@@ -14,7 +17,7 @@ local int gz_init(gz_statep state) {
     z_streamp strm = &(state->strm);
 
     /* allocate input buffer (double size for gzprintf) */
-    state->in = NrtlAllocateHeap(0, state->want << 1);
+    state->in = RtlAllocateHeap(HeapHandle, 0, state->want << 1);
     if (state->in == NULL) {
         gz_error(state, Z_MEM_ERROR, "out of memory");
         return -1;
@@ -23,9 +26,9 @@ local int gz_init(gz_statep state) {
     /* only need output buffer and deflate state if compressing */
     if (!state->direct) {
         /* allocate output buffer */
-        state->out = NrtlAllocateHeap(0, state->want);
+        state->out = RtlAllocateHeap(HeapHandle, 0, state->want);
         if (state->out == NULL) {
-            NrtlFreeHeap(state->in);
+            RtlFreeHeap(HeapHandle, 0, state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -37,8 +40,8 @@ local int gz_init(gz_statep state) {
         ret = deflateInit2(strm, state->level, Z_DEFLATED,
             MAX_WBITS + 16, DEF_MEM_LEVEL, state->strategy);
         if (ret != Z_OK) {
-            NrtlFreeHeap(state->out);
-            NrtlFreeHeap(state->in);
+            RtlFreeHeap(HeapHandle, 0, state->out);
+            RtlFreeHeap(HeapHandle, 0, state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -69,7 +72,7 @@ local int gz_comp(gz_statep state, int flush) {
     z_streamp strm = &(state->strm);
     NTSTATUS Status;
     IO_STATUS_BLOCK IoStatusBlock;
-    PSTR Buffer;
+    CHAR Buffer[128];
 
     /* allocate memory if this is the first time through */
     if (state->size == 0 && gz_init(state) == -1)
@@ -94,16 +97,8 @@ local int gz_comp(gz_statep state, int flush) {
             );
             if (!NT_SUCCESS(Status)) {
 
-                Buffer = NrtlAllocateHeap(0, 128);
-                if (Buffer == NULL) {
-
-                    gz_error(state, Z_ERRNO, "NtWriteFile error");
-                    return -1;
-                }
-
-                Nrtl_snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
+                _snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
                 gz_error(state, Z_ERRNO, Buffer);
-                NrtlFreeHeap(Buffer);
                 return -1;
             }
 
@@ -149,16 +144,8 @@ local int gz_comp(gz_statep state, int flush) {
                 );
                 if (!NT_SUCCESS(Status)) {
 
-                    Buffer = NrtlAllocateHeap(0, 128);
-                    if (Buffer == NULL) {
-
-                        gz_error(state, Z_ERRNO, "NtWriteFile error");
-                        return -1;
-                    }
-
-                    Nrtl_snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
+                    _snprintf(Buffer, 128, "NtWriteFile error 0x%08X", Status);
                     gz_error(state, Z_ERRNO, Buffer);
-                    NrtlFreeHeap(Buffer);
                     return -1;
                 }
 
@@ -507,7 +494,7 @@ int ZEXPORTVA gzvprintf(gzFile file, const char* format, va_list va) {
     (void)vsnprintf(next, state->size, format, va);
     len = strlen(next);
 #  else
-    len = Nrtl_vsnprintf(next, state->size, format, va);
+    len = _vsnprintf(next, state->size, format, va);
 #  endif
 #endif
 
@@ -730,13 +717,13 @@ int ZEXPORT gzclose_w(gzFile file) {
     if (state->size) {
         if (!state->direct) {
             (void)deflateEnd(&(state->strm));
-            NrtlFreeHeap(state->out);
+            RtlFreeHeap(HeapHandle, 0, state->out);
         }
-        NrtlFreeHeap(state->in);
+        RtlFreeHeap(HeapHandle, 0, state->in);
     }
     gz_error(state, Z_OK, NULL);
     RtlFreeUnicodeString(&state->path);
     NtClose(state->fd);
-    NrtlFreeHeap(state);
+    RtlFreeHeap(HeapHandle, 0, state);
     return ret;
 }

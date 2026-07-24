@@ -3,8 +3,11 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
-#include <NRTL.h>
+#define _NO_CRT_STDIO_INLINE
+#include <NTEXP.h>
 #include "gzguts.h"
+
+extern PVOID HeapHandle;
 
 #if defined(__DJGPP__)
 #  define LSEEK llseek
@@ -46,13 +49,14 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
     IO_STATUS_BLOCK IoStatusBlock;
     FILE_STANDARD_INFORMATION FileStdInfo;
     FILE_POSITION_INFORMATION FilePosInfo;
+    WCHAR Buffer[MAX_PATH];
 
     /* check input */
     if (path == NULL || mode == NULL)
         return NULL;
 
     /* allocate gzFile structure to return */
-    state = NrtlAllocateHeap(0, sizeof(gz_state));
+    state = RtlAllocateHeap(HeapHandle, 0, sizeof(gz_state));
     if (state == NULL)
         return NULL;
     state->size = 0;            /* no buffers allocated yet */
@@ -82,7 +86,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
                 break;
 #endif
             case '+':       /* can't read and write at the same time */
-                NrtlFreeHeap(state);
+                RtlFreeHeap(HeapHandle, 0, state);
                 return NULL;
             case 'b':       /* ignore -- will request binary anyway */
                 break;
@@ -115,7 +119,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
 
     /* must provide an "r", "w", or "a" */
     if (state->mode == GZ_NONE) {
-        NrtlFreeHeap(state);
+        RtlFreeHeap(HeapHandle, 0, state);
         return NULL;
     }
 
@@ -123,7 +127,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
     if (state->mode == GZ_READ) {
         if (state->direct == 1) {
             /* can't force a transparent read */
-            NrtlFreeHeap(state);
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
         if (state->direct == 0)
@@ -133,7 +137,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
     }
     else if (state->direct == -1) {
         /* "G" has no meaning when writing -- disallow it */
-        NrtlFreeHeap(state);
+        RtlFreeHeap(HeapHandle, 0, state);
         return NULL;
     }
     /* if reading, direct == 1 for auto-detect, -1 for gzip only; if writing or
@@ -143,16 +147,20 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
 
     if (fd == INVALID_HANDLE_VALUE) {
 
-        bStatus = NrtlDosPathNameToNtPathName(path, &state->path);
-        if (!bStatus) {
-            NrtlFreeHeap(state);
+        if (RtlGetFullPathName_U(path, MAX_PATH, Buffer, NULL) == 0) {
+            RtlFreeHeap(HeapHandle, 0, state);
+            return NULL;
+        }
+
+        if (!RtlDosPathNameToNtPathName_U(Buffer, &state->path, NULL, NULL)) {
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
     }
     else {
         bStatus = RtlCreateUnicodeString(&state->path, path);
         if (!bStatus) {
-            NrtlFreeHeap(state);
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
     }
@@ -197,7 +205,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
         );
         if (!NT_SUCCESS(Status)) {
             RtlFreeUnicodeString(&state->path);
-            NrtlFreeHeap(state);
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
     }
@@ -216,7 +224,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
 
             if (fd == INVALID_HANDLE_VALUE) NtClose(state->fd);
             RtlFreeUnicodeString(&state->path);
-            NrtlFreeHeap(state);
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
 
@@ -233,7 +241,7 @@ local gzFile gz_open(PCWSTR path, HANDLE fd, const char* mode) {
 
             if (fd == INVALID_HANDLE_VALUE) NtClose(state->fd);
             RtlFreeUnicodeString(&state->path);
-            NrtlFreeHeap(state);
+            RtlFreeHeap(HeapHandle, 0, state);
             return NULL;
         }
 
@@ -267,12 +275,12 @@ gzFile ZEXPORT gzopen(const char* path, const char* mode) {
     PWSTR Buffer;
     gzFile Result;
 
-    Buffer = NrtlAllocateHeap(0, (strlen(path) + 1) * sizeof(WCHAR));
+    Buffer = RtlAllocateHeap(HeapHandle, 0, (strlen(path) + 1) * sizeof(WCHAR));
     mbstowcs(Buffer, path, strlen(path) + 1);
 
     Result = gzopen_w(Buffer, mode);
 
-    NrtlFreeHeap(Buffer);
+    RtlFreeHeap(HeapHandle, 0, Buffer);
     return Result;
 }
 
@@ -286,13 +294,13 @@ gzFile ZEXPORT gzdopen(HANDLE fd, const char* mode) {
     PWSTR path;         /* identifier for error messages */
     gzFile gz;
 
-    if (fd == INVALID_HANDLE_VALUE || (path = NrtlAllocateHeap(0, (9 + 3 * sizeof(HANDLE)) * sizeof(WCHAR))) == NULL)
+    if (fd == INVALID_HANDLE_VALUE || (path = RtlAllocateHeap(HeapHandle, 0, (9 + 3 * sizeof(HANDLE)) * sizeof(WCHAR))) == NULL)
         return NULL;
 
-    Nrtl_snwprintf(path, (9 + 3 * sizeof(HANDLE)) * sizeof(WCHAR), L"<fd:0x%08X>", (UINT32)fd);
+    _snwprintf(path, 9 + 3 * sizeof(HANDLE), L"<fd:0x%08X>", (UINT32)fd);
 
     gz = gz_open(path, fd, mode);
-    NrtlFreeHeap(path);
+    RtlFreeHeap(HeapHandle, 0, path);
     return gz;
 }
 
@@ -584,7 +592,7 @@ void ZLIB_INTERNAL gz_error(gz_statep state, int err, const char* msg) {
     /* free previously allocated message and clear */
     if (state->msg != NULL) {
         if (state->err != Z_MEM_ERROR)
-            NrtlFreeHeap(state->msg);
+            RtlFreeHeap(HeapHandle, 0, state->msg);
         state->msg = NULL;
     }
 
@@ -602,15 +610,15 @@ void ZLIB_INTERNAL gz_error(gz_statep state, int err, const char* msg) {
         return;
 
     /* construct error message with path */
-    if ((state->msg = NrtlAllocateHeap(0, (state->path.Length / sizeof(WCHAR) + strlen(msg) + 3) * sizeof(WCHAR))) ==
+    if ((state->msg = RtlAllocateHeap(HeapHandle, 0, (state->path.Length / sizeof(WCHAR) + strlen(msg) + 3) * sizeof(WCHAR))) ==
         NULL) {
         state->err = Z_MEM_ERROR;
         return;
     }
 
-    Nrtl_snwprintf(
+    _snwprintf(
         state->msg, 
-        (state->path.Length / sizeof(WCHAR) + strlen(msg) + 3) * sizeof(WCHAR),
+        state->path.Length / sizeof(WCHAR) + strlen(msg) + 3,
         L"%s: %S", 
         state->path.Buffer,
         msg

@@ -24,6 +24,7 @@
     <ClCompile Include="compress.c" />
     <ClCompile Include="crc32.c" />
     <ClCompile Include="deflate.c" />
+    <ClCompile Include="DllMain.c" />
     <ClCompile Include="gzclose.c" />
     <ClCompile Include="gzlib.c" />
     <ClCompile Include="gzread.c" />
@@ -79,14 +80,14 @@
       <DebugInformationFormat>None</DebugInformationFormat>
       <ExceptionHandling>false</ExceptionHandling>
       <BufferSecurityCheck>false</BufferSecurityCheck>
-      <AdditionalIncludeDirectories>D:\NTLib\Include;D:\Projects\NativeRTL\Include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>D:\NTLib\Include</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Native</SubSystem>
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
       <OutputFile>$(OutDir)$(TargetName).dll</OutputFile>
-      <AdditionalDependencies>NTDLL.lib;NTCRT.lib;D:\Projects\NativeRTL\Release\NativeRTL.lib</AdditionalDependencies>
+      <AdditionalDependencies>NTDLL.lib;NTCRT.lib</AdditionalDependencies>
       <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
       <ProgramDatabaseFile />
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>

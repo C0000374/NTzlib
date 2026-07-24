@@ -5,11 +5,13 @@
 
  /* @(#) $Id$ */
 
-#include <NRTL.h>
+#include <NTEXP.h>
 #include "zutil.h"
 #ifndef Z_SOLO
 #  include "gzguts.h"
 #endif
+
+extern PVOID HeapHandle;
 
 z_const char* const z_errmsg[10] = {
     (z_const char*)"need dictionary",     /* Z_NEED_DICT       2  */
@@ -300,12 +302,12 @@ extern void free(voidpf ptr);
 
 voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size) {
 
-    return NrtlAllocateHeap(0, items * size);
+    return RtlAllocateHeap(HeapHandle, 0, items * size);
 }
 
 void ZLIB_INTERNAL zcfree(voidpf opaque, voidpf ptr) {
 
-    NrtlFreeHeap(ptr);
+    RtlFreeHeap(HeapHandle, 0, ptr);
 }
 
 #endif /* MY_ZCALLOC */

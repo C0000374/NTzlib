@@ -3,8 +3,11 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
-#include <NRTL.h>
+#define _NO_CRT_STDIO_INLINE
+#include <NTEXP.h>
 #include "gzguts.h"
+
+extern PVOID HeapHandle;
 
 /* Use read() to load a buffer -- return -1 on error, otherwise 0.  Read from
    state->fd, and update state->eof, state->err, and state->msg as appropriate.
@@ -21,7 +24,7 @@ local int gz_load(gz_statep state, unsigned char* buf, unsigned len,
     unsigned get, max = ((unsigned)-1 >> 2) + 1;
     NTSTATUS Status;
     IO_STATUS_BLOCK IoStatusBlock;
-    PSTR Buffer;
+    CHAR Buffer[128];
 
     state->again = 0;
     *have = 0;
@@ -47,16 +50,8 @@ local int gz_load(gz_statep state, unsigned char* buf, unsigned len,
         }
         if (!NT_SUCCESS(Status)) {
 
-            Buffer = NrtlAllocateHeap(0, 128);
-            if (Buffer == NULL) {
-
-                gz_error(state, Z_ERRNO, "NtReadFile error");
-                return -1;
-            }
-
-            Nrtl_snprintf(Buffer, 128, "NtReadFile error 0x%08X", Status);
+            _snprintf(Buffer, 128, "NtReadFile error 0x%08X", Status);
             gz_error(state, Z_ERRNO, Buffer);
-            NrtlFreeHeap(Buffer);
             return -1;
         }
 
@@ -126,11 +121,11 @@ local int gz_look(gz_statep state) {
     /* allocate read buffers and inflate memory */
     if (state->size == 0) {
         /* allocate buffers */
-        state->in = NrtlAllocateHeap(0, state->want);
-        state->out = NrtlAllocateHeap(0, state->want << 1);
+        state->in = RtlAllocateHeap(HeapHandle, 0, state->want);
+        state->out = RtlAllocateHeap(HeapHandle, 0, state->want << 1);
         if (state->in == NULL || state->out == NULL) {
-            NrtlFreeHeap(state->out);
-            NrtlFreeHeap(state->in);
+            RtlFreeHeap(HeapHandle, 0, state->out);
+            RtlFreeHeap(HeapHandle, 0, state->in);
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
         }
@@ -143,8 +138,8 @@ local int gz_look(gz_statep state) {
         state->strm.avail_in = 0;
         state->strm.next_in = Z_NULL;
         if (inflateInit2(&(state->strm), 15 + 16) != Z_OK) {    /* gunzip */
-            NrtlFreeHeap(state->out);
-            NrtlFreeHeap(state->in);
+            RtlFreeHeap(HeapHandle, 0, state->out);
+            RtlFreeHeap(HeapHandle, 0, state->in);
             state->size = 0;
             gz_error(state, Z_MEM_ERROR, "out of memory");
             return -1;
@@ -686,13 +681,13 @@ int ZEXPORT gzclose_r(gzFile file) {
     /* free memory and close file */
     if (state->size) {
         inflateEnd(&(state->strm));
-        NrtlFreeHeap(state->out);
-        NrtlFreeHeap(state->in);
+        RtlFreeHeap(HeapHandle, 0, state->out);
+        RtlFreeHeap(HeapHandle, 0, state->in);
     }
     err = state->err == Z_BUF_ERROR ? Z_BUF_ERROR : Z_OK;
     gz_error(state, Z_OK, NULL);
     RtlFreeUnicodeString(&state->path);
     NtClose(state->fd);
-    NrtlFreeHeap(state);
+    RtlFreeHeap(HeapHandle, 0, state);
     return err;
 }

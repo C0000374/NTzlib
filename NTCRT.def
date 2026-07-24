@@ -1,5 +1,8 @@
 include 'D:\ImpLib-1.9\Src\ImpLib.inc'
 
+implib NTDLL.DLL, _snprintf, __snprintf, __imp___snprintf
+implib NTDLL.DLL, _snwprintf, __snwprintf, __imp___snwprintf
+implib NTDLL.DLL, _vsnprintf, __vsnprintf, __imp___vsnprintf
 implib NTDLL.DLL, mbstowcs, _mbstowcs, __imp__mbstowcs
 implib NTDLL.DLL, memchr, _memchr, __imp__memchr
 implib NTDLL.DLL, memcpy, _memcpy, __imp__memcpy
